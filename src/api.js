@@ -51,5 +51,9 @@ export const api = {
   create: (r) => req('/records', { method: 'POST', body: JSON.stringify(r) }),
   update: (id, r) => req(`/records/${id}`, { method: 'PUT', body: JSON.stringify(r) }),
   remove: (id) => req(`/records/${id}`, { method: 'DELETE' }),
+  clearAll: () => req('/records', { method: 'DELETE', body: JSON.stringify({ confirm: 'ELIMINAR' }) }),
+  catalogs: () => req('/catalogs'),
+  addCatalog: (key, value) => req('/catalogs', { method: 'POST', body: JSON.stringify({ key, value }) }),
+  removeCatalog: (key, value) => req('/catalogs', { method: 'DELETE', body: JSON.stringify({ key, value }) }),
   bulk: (records) => req('/records/bulk', { method: 'POST', body: JSON.stringify({ records }) }),
 };

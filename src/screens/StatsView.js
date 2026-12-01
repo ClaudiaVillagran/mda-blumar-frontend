@@ -1,14 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { C } from '../theme';
-import { Box, Btn, Grid, Note, T, useLayout } from '../components/ui';
+import { Box, Btn, Grid, Note, T, panelStyle, useLayout } from '../components/ui';
 import DateTimeField from '../components/DateTimeField';
 import { DailyStackChart, PlantsBarChart, SpeciesPieChart } from '../components/Charts';
 import { chartPalette, fmt, fmtT, panelForRecord, speciesFields, speciesLabel, status, total } from '../logic';
 
 const Card = ({ title, note, children }) => (
-  <View style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: C.border, borderRadius: 13, padding: 15 }}>
-    <T style={{ fontSize: 15, fontWeight: '700' }}>{title}</T>
+  <View style={[panelStyle, { padding: 17 }]}>
+    <T style={{ fontSize: 13, fontWeight: '800', color: '#24445c' }}>{title}</T>
     <Note style={{ marginTop: 5, marginBottom: 10 }}>{note}</Note>
     {children}
   </View>
@@ -49,7 +49,7 @@ export default function StatsView({ records, dataPanel, onBack }) {
     <View style={{ marginTop: 12 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 17 }}>
         <View style={{ flexShrink: 1 }}>
-          <T style={{ fontSize: 21, fontWeight: '700' }}>Estadísticas de descargas · {dataPanel}</T>
+          <T style={{ fontSize: 19, fontWeight: '700', letterSpacing: -0.4, color: '#18354e' }}>Estadísticas de descargas · {dataPanel}</T>
           <T style={{ fontSize: 12, color: C.muted, marginTop: 5 }}>Indicadores calculados directamente desde las descargas finalizadas de esta sección.</T>
         </View>
         <Btn kind="white" title="← Volver a Datos" onPress={onBack} />

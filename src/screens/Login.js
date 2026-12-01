@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { C } from '../theme';
+import { C, HEADER } from '../theme';
 import { Btn, T, useLayout, webFont } from '../components/ui';
 import { st as fieldSt } from '../components/Field';
 import { api } from '../api';
@@ -30,14 +30,15 @@ export default function Login({ onLogin, notice }) {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
-        <LinearGradient colors={['#0c2e4d', '#17649d']} start={{ x: 0, y: 0.3 }} end={{ x: 1, y: 0.7 }}
-          style={{ paddingTop: 60, paddingBottom: 90, paddingHorizontal: 26, alignItems: 'center' }}>
-          <T style={{ fontSize: L.narrow ? 22 : 26, fontWeight: '700', color: '#fff', textAlign: 'center' }}>⚓ Monitor de Recaladas y Descargas</T>
-          <T style={{ marginTop: 6, color: '#d5e8f8', textAlign: 'center' }}>Control operacional · Descarga artesanal</T>
+        <LinearGradient {...HEADER} start={{ x: 0, y: 0.3 }} end={{ x: 1, y: 0.7 }}
+          style={{ paddingTop: 60, paddingBottom: 90, paddingHorizontal: 26, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: '#3b88b4' }}>
+          <T style={{ color: '#a9c5d8', fontSize: 9, fontWeight: '800', letterSpacing: 1.7, marginBottom: 8, textAlign: 'center' }}>SISTEMA DE CONTROL OPERACIONAL</T>
+          <T style={{ fontSize: L.narrow ? 22 : 26, fontWeight: '700', color: '#fff', textAlign: 'center' }}>Monitor de Recaladas y Descargas</T>
+          <T style={{ marginTop: 7, fontSize: 12, color: '#c2d5e3', textAlign: 'center' }}>Control operacional · Descarga artesanal</T>
         </LinearGradient>
 
         <View style={{ width: '100%', maxWidth: 420, alignSelf: 'center', paddingHorizontal: 16, marginTop: -56 }}>
-          <View style={{ backgroundColor: '#fff', borderRadius: 16, borderWidth: 1, borderColor: C.border, padding: 22, shadowColor: '#153a55', shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 6 }, elevation: 4 }}>
+          <View style={{ backgroundColor: '#fff', borderRadius: 11, borderWidth: 1, borderColor: C.border, padding: 22, shadowColor: '#153a55', shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 6 }, elevation: 4 }}>
             <T style={{ fontSize: 19, fontWeight: '700' }}>Iniciar sesión</T>
             <T style={{ color: C.muted, fontSize: 12, marginTop: 5, marginBottom: 16 }}>Ingresa con tu correo corporativo.</T>
 

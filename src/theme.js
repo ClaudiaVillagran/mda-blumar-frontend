@@ -1,29 +1,34 @@
-// Paleta y medidas exactas del HTML original (variables :root)
+// Identidad visual corporativa (HTML "profesional", nov-2026)
 export const C = {
-  navy: '#0d3155',
-  blue: '#1769a7',
-  bg: '#f2f6fa',
-  text: '#193650',
-  muted: '#6a7f91',
-  border: '#dbe5ef',
-  green: '#168348',
-  amber: '#b9770e',
+  navy: '#102b46',
+  blue: '#17618f',
+  bg: '#f3f6f9',
+  text: '#1d3448',
+  muted: '#718294',
+  border: '#dce4eb',
+  green: '#23845b',
+  amber: '#b7791f',
   white: '#ffffff',
+  line: '#dce5ec',
+  tab: '#173e5d',
 };
 
+export const HEADER = { colors: ['#10283f', '#153d5d', '#1b587e'], locations: [0, 0.58, 1] };
+
 export const BTN = {
-  primary: { bg: C.blue, fg: '#fff' },
-  light: { bg: '#e5f1fb', fg: '#155b92' },
-  danger: { bg: '#ffe6e6', fg: '#9e2929' },
-  white: { bg: '#fff', fg: C.text, border: C.border },
-  green: { bg: '#e1f4e9', fg: '#146a39' },
-  amber: { bg: '#fff1d6', fg: '#8c5c09' },
+  primary: { bg: '#17618f', hover: '#124d73', fg: '#fff' },
+  light: { bg: '#eaf2f7', fg: '#1b5c83', border: '#d8e6ef' },
+  danger: { bg: '#fff0ef', fg: '#a33b35', border: '#f1d7d4' },
+  white: { bg: '#fff', fg: '#304b60', border: '#d7e1e9' },
+  green: { bg: '#e8f4ed', fg: '#216c49', border: '#d1e8da' },
+  amber: { bg: '#fff5e5', fg: '#916018', border: '#f0e0c4' },
 };
 
 export const STATUS = {
-  waiting: { pill: '#fff1d5', pillFg: '#8b600c', border: '#2878b9', tint: '#f1f8ff' },
-  live: { pill: '#e0f4e8', pillFg: '#156c39', border: '#d88a18', tint: '#fff8eb' },
-  done: { pill: '#e8eef6', pillFg: '#44617c', border: '#23945b', tint: '#effaf3' },
+  waiting: { pill: '#fff3df', pillFg: '#96651b', border: '#c28b36' },
+  live: { pill: '#e8f4ee', pillFg: '#287453', border: '#398b70' },
+  done: { pill: '#eaf1f6', pillFg: '#42647d', border: '#477da2' },
 };
 
-export const FONT = 'Segoe UI, Arial, sans-serif';
+export const SHADOW = { shadowColor: '#102b46', shadowOpacity: 0.055, shadowRadius: 18, shadowOffset: { width: 0, height: 5 }, elevation: 2 };
+export const FONT = 'Inter, "Segoe UI", Arial, sans-serif';

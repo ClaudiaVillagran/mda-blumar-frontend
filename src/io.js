@@ -2,7 +2,7 @@
 import { Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as XLSX from 'xlsx';
-import { normExcelHeader, pad } from './logic';
+import { normExcelHeader, pad, todayKey } from './logic';
 
 export async function pickSpreadsheet() {
   const res = await DocumentPicker.getDocumentAsync({
@@ -47,8 +47,10 @@ export function excelTime(v) {
   if (v == null || v === '') return '';
   if (v instanceof Date && !isNaN(v)) return `${pad(v.getHours())}:${pad(v.getMinutes())}`;
   if (typeof v === 'number') { const mins = Math.round((v % 1) * 1440); return `${pad(Math.floor(mins / 60) % 24)}:${pad(mins % 60)}`; }
-  const m = String(v).trim().match(/(\d{1,2}):(\d{2})/);
-  return m ? `${pad(Number(m[1]))}:${m[2]}` : '';
+  const m = String(v).trim().match(/^(\d{1,2})[:.](\d{2})$/);
+  if (!m) return '';
+  const hh = Number(m[1]), mm = Number(m[2]);
+  return hh < 24 && mm < 60 ? `${pad(hh)}:${pad(mm)}` : '';
 }
 export function excelNum(v) {
   if (v == null || v === '') return '';
@@ -60,11 +62,18 @@ export function excelNum(v) {
   return Number.isFinite(n) ? n : '';
 }
 
-export function buildImportedRecord(row, map, fileName) {
-  const get = (n) => { const i = map[normExcelHeader(n)]; return i === undefined ? '' : row[i]; };
+export function buildImportedRecord(row, map, panel) {
+  // Acepta varios nombres de columna: usa el primero que tenga dato
+  const get = (...names) => {
+    for (const n of names) { const v = row[map[normExcelHeader(n)]]; if (v !== undefined && v !== null && v !== '') return v; }
+    return '';
+  };
   const ponton = String(get('PONTON') || '').trim().toUpperCase();
   const dischargeDate = excelDate(get('FECHA DESCARGA'));
-  const arrivalDate = excelDate(get('FECHA RECALADA')) || dischargeDate;
+  const arrivalDate = excelDate(get('FECHA RECALADA')) || dischargeDate || '';
+  const monthDate = arrivalDate || todayKey();
+  const start = excelTime(get('H. I.', 'HORA INICIO', 'HORA DE INICIO'));
+  const end = excelTime(get('H. T.', 'HORA TERMINO', 'HORA DE TERMINO'));
   const species = {
     sardina: excelNum(get('SARDINA [TON]')), anchoveta: excelNum(get('ANCHOVETA [TON]')), jurel: excelNum(get('JUREL [TON]')),
     mote: excelNum(get('MOTE [TON]')), tritre: excelNum(get('TRITRE [TON]')), caballa: excelNum(get('CABALLA [TON]')),
@@ -76,20 +85,21 @@ export function buildImportedRecord(row, map, fileName) {
   const raw = {};
   for (const [h, i] of Object.entries(map)) raw[h] = row[i] instanceof Date ? row[i].toISOString() : row[i] ?? '';
   return {
+    section: panel, sectionLocked: true, isArrivalNotice: !dischargeDate && !start && !end,
     controller: String(get('CONTROLADOR') || '').trim(), ponton, arrivalDate, dischargeDate,
-    month: String(get('MES') || (dischargeDate ? Number(dischargeDate.slice(5, 7)) : '')).trim(),
+    month: String(get('MES') || Number(monthDate.slice(5, 7))).trim(),
     monthName: String(get('Nombre Mes') || '').trim(), boat: String(get('LANCHA') || '').trim(),
-    destination: String(get('DESTINO PESCA') || '').trim(), eta: excelTime(get('ETA')), announced: excelNum(get('ANUNCIADO [TON]')),
-    undL: excelNum(get('Und/L')), start: excelTime(get('H. I.')), end: excelTime(get('H. T.')),
+    destination: String(get('DESTINO PESCA', 'DESTINO DE PESCA') || '').trim(), eta: excelTime(get('ETA')), announced: excelNum(get('ANUNCIADO [TON]', 'TONELADAS ANUNCIADAS')),
+    undL: excelNum(get('Und/L')), start, end,
     downloadDuration: String(get('TIEMPO DESCARGA') ?? ''), sernap: String(get('SERNAP') || '').trim(),
-    activation: String(get('N°ACTV.') ?? '').trim(), totalFinal, ...species, totalBackup: excelNum(get('TOTAL RESPALDO')),
+    activation: String(get('N°ACTV.', 'CODIGO DE ACTIVACION') ?? '').trim(), totalFinal, ...species, totalBackup: excelNum(get('TOTAL RESPALDO')),
     folio: String(get('Nº FOLIO') ?? '').trim(), sourceExcel: raw, sourceExcelColumns: Object.keys(map),
-    importedFrom: fileName || 'excel', finalValidated: !!excelTime(get('H. T.')), created: new Date().toISOString(),
+    importedFrom: 'Excel importado · ' + panel, finalValidated: !!end, created: new Date().toISOString(),
   };
 }
 
-export const REQUIRED_COLUMNS = ['CONTROLADOR', 'PONTON', 'FECHA RECALADA', 'FECHA DESCARGA', 'LANCHA', 'DESTINO PESCA', 'TOTAL [TON]', 'N°ACTV.', 'Nº FOLIO'];
-export const CORONEL_IMPORT = ['PONTON FREIA', 'PONTON ESTRELLA', 'PONTON THOR'];
+// Cada grupo se cumple con cualquiera de sus nombres de columna
+export const REQUIRED_GROUPS = [['LANCHA'], ['DESTINO PESCA', 'DESTINO DE PESCA'], ['N°ACTV.', 'CODIGO DE ACTIVACION'], ['ANUNCIADO [TON]', 'TONELADAS ANUNCIADAS'], ['ETA']];
 
 // Exporta CSV (; separado, BOM UTF-8 para Excel)
 export async function saveCsv(filename, rows) {

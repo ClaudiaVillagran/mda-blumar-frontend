@@ -25,13 +25,45 @@ export const speciesLabel = (l) => l.replace(' [TON]', '');
 
 export const LEGACY_HEADERS = ['Und/L', 'Columna1', 'Nombre Mes', 'IMPUTADO A RES N°', 'OBSERVACIONES', 'Permanencia en Bahía [h:mm]', 'Tiempo de Descarga [h:mm]', 'Tiempo cambio de Lancha [h:mm]', 'Para Ton/H', 'Eficiencia Descarga [Ton/h]', 'TOTAL RESPALDO'];
 
+// Copia de las listas originales, antes de aplicar los cambios guardados
+const BASE = { ponton: { ...panelPontoons }, options: { ...dropdownOptions } };
+delete BASE.options.ponton; // los pontones se manejan por punto de descarga
+
 const norm = (v) => String(v ?? '').trim().normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleUpperCase('es-CL');
 export const normalizeFilter = (v) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 export const normExcelHeader = (v) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+export const normSpaces = (v) => norm(v).replace(/\s+/g, ' ');
+// Busca en las listas vigentes y, si el pontón fue quitado, en las originales (los registros históricos no cambian de sección)
+const panelByPontoon = (ponton) => {
+  const p = normSpaces(ponton);
+  return [panelPontoons, BASE.ponton].map((src) => PANELS.find((k) => src[k].some((x) => normSpaces(x) === p))).find(Boolean);
+};
+export function inferSection(destination, ponton) {
+  const dest = norm(destination);
+  if (/SAN\s*VICENTE/.test(dest)) return 'SAN VICENTE';
+  if (/CORONEL/.test(dest)) return 'CORONEL';
+  return panelByPontoon(ponton) || 'TTP';
+}
 export function panelForRecord(r) {
-  const p = norm(r?.ponton);
-  return Object.keys(panelPontoons).find((k) => panelPontoons[k].some((x) => norm(x) === p)) || null;
+  const explicit = String(r?.section || '').trim().toUpperCase();
+  if (r?.sectionLocked && PANELS.includes(explicit)) return explicit;
+  return panelByPontoon(r?.ponton) || (PANELS.includes(explicit) ? explicit : inferSection(r?.destination, r?.ponton));
+}
+
+// ---- Listas editables: base de la app + agregados − eliminados (guardados en el servidor) ----
+const same = (a, b) => String(a).toLocaleUpperCase('es-CL') === String(b).toLocaleUpperCase('es-CL');
+export const sameItem = same;
+export const catalogKey = (type, panel) => (type === 'ponton' ? 'ponton:' + panel : type);
+export const catalogList = (type, panel) => (type === 'ponton' ? panelPontoons[panel] : dropdownOptions[type]) || [];
+export function applyCatalogs(list) {
+  const build = (base, key) => {
+    const c = (list || []).find((x) => x.key === key) || { added: [], removed: [] };
+    const all = [...base, ...c.added.filter((v) => !base.some((b) => same(b, v)))];
+    return [...new Set(all)].filter((v) => !c.removed.some((x) => same(x, v)));
+  };
+  Object.keys(BASE.options).forEach((k) => { dropdownOptions[k] = build(BASE.options[k], k); });
+  PANELS.forEach((p) => { panelPontoons[p] = build(BASE.ponton[p], 'ponton:' + p); });
 }
 
 export const pad = (n) => String(n).padStart(2, '0');
@@ -40,7 +72,16 @@ export function currentTime() { const d = new Date(); return `${pad(d.getHours()
 export function recordDay(r) { return String(r.dischargeDate || r.arrivalDate || (r.created || '').slice(0, 10) || ''); }
 export function status(r) { return r.end && r.finalValidated ? 'done' : r.start ? 'live' : 'waiting'; }
 export function statusLabel(r) { const s = status(r); return s === 'waiting' ? 'EN ESPERA' : s === 'live' ? 'EN DESCARGA' : 'FINALIZADA'; }
-export function currentDayRecords(list) { const t = todayKey(); return list.filter((r) => status(r) !== 'done' || recordDay(r) === t); }
+export function currentDayRecords(list) {
+  const today = todayKey();
+  return list.filter((r) => {
+    if (status(r) === 'done') return String(r.dischargeDate || r.arrivalDate || '') === today;
+    // Las recaladas pendientes y las descargas en proceso siguen visibles aunque
+    // hayan comenzado antes, hasta que se finalicen. Las futuras no se muestran.
+    const arrival = String(r.arrivalDate || r.dischargeDate || (r.created || '').slice(0, 10) || '');
+    return !!arrival && arrival <= today;
+  });
+}
 export function recordDateTime(r) { return `${r.dischargeDate || r.arrivalDate || recordDay(r)}T${r.end || r.start || r.eta || '00:00'}:00`; }
 export function panelLabel(p) {
   return p === 'TTP' ? 'Operación TTP · YOMA MARIA ISABEL / YOMA FIJA'
@@ -111,10 +152,16 @@ export function legacyExcelValue(r, header) {
   return r.sourceExcel && Object.prototype.hasOwnProperty.call(r.sourceExcel, key) ? r.sourceExcel[key] : '';
 }
 
+// La misma activación puede existir en puntos distintos: la sección forma parte de la clave.
+// Debe coincidir con fingerprint() del backend.
 export function importFingerprint(r) {
-  if (r.activation) return 'ACT:' + String(r.activation).trim().toUpperCase();
-  if (r.folio) return 'FOL:' + String(r.ponton).toUpperCase() + '|' + String(r.folio).trim();
-  return ['DATE:' + r.dischargeDate, 'BOAT:' + String(r.boat).trim().toUpperCase(), 'PONTON:' + String(r.ponton).trim().toUpperCase(), 'START:' + r.start, 'END:' + r.end, 'TOTAL:' + r.totalFinal].join('|');
+  const n = normSpaces;
+  const date = r.dischargeDate || r.arrivalDate || '';
+  let key;
+  if (r.activation) key = ['ACT:' + n(r.activation), 'BOAT:' + n(r.boat), 'DATE:' + date, 'PONTON:' + n(r.ponton), 'ETA:' + n(r.eta), 'DEST:' + n(r.destination), 'ANN:' + n(r.announced)].join('|');
+  else if (r.folio) key = 'FOL:' + n(r.ponton) + '|' + n(r.folio);
+  else key = ['DATE:' + date, 'BOAT:' + n(r.boat), 'PONTON:' + n(r.ponton), 'START:' + n(r.start), 'END:' + n(r.end), 'TOTAL:' + n(r.totalFinal), 'ETA:' + n(r.eta)].join('|');
+  return 'SECTION:' + n(r.section || panelForRecord(r)) + '|' + key;
 }
 
 export function speciesText(r) {

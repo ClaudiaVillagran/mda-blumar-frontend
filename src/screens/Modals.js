@@ -2,12 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { C } from '../theme';
 import { AppModal, Box, Btn, Empty, Grid, H4, Note, T, confirmAsync, showAlert, useLayout, useToast } from '../components/ui';
-import Field from '../components/Field';
+import Field, { st as fieldSt } from '../components/Field';
+import { FilterChip } from '../components/Tabs';
 import { api } from '../api';
-import { CORONEL_IMPORT } from '../io';
 import {
-  checkFinal, currentDayRecords, currentTime, datefmt, dropdownOptions, duration, fmt, fmtT, monthFromDate,
-  panelForRecord, panelPontoons, recordDateTime, speciesFields, speciesLabel, speciesText, status, timefmt, total, validDropdowns,
+  PANELS, applyCatalogs, catalogKey, catalogList, checkFinal, currentDayRecords, currentTime, datefmt, dropdownOptions, duration, fmt, fmtT, monthFromDate, normSpaces,
+  panelForRecord, panelPontoons, recordDateTime, sameItem, speciesFields, speciesLabel, speciesText, status, timefmt, total, validDropdowns,
 } from '../logic';
 
 const DROPDOWN_KEYS = [['controller', 'CONTROLADOR'], ['ponton', 'PONTÓN'], ['boat', 'LANCHA'], ['destination', 'DESTINO PESCA'], ['sernap', 'SERNAP']];
@@ -25,7 +25,7 @@ const CREATE_KEYS = [
 
 const Section = ({ children }) => (
   <View style={{ borderBottomWidth: 1, borderBottomColor: C.border, paddingBottom: 4, marginTop: 5 }}>
-    <T style={{ fontWeight: '800', color: '#175d96' }}>{children}</T>
+    <T style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.66, textTransform: 'uppercase', color: '#1a5b83' }}>{children}</T>
   </View>
 );
 Section.fullWidth = true;
@@ -51,7 +51,7 @@ function useForm(initial) {
   return [form, set, setForm];
 }
 
-export default function Modals({ modal, setModal, records, upsert, removeLocal, activePanel, importRows, onConfirmImport, editable = false }) {
+export default function Modals({ modal, setModal, records, upsert, removeLocal, activePanel, importRows, onConfirmImport, onCatalogsChanged, dataPanel, editable = false }) {
   const toast = useToast();
   const L = useLayout();
   const close = () => setModal(null);
@@ -128,9 +128,10 @@ export default function Modals({ modal, setModal, records, upsert, removeLocal, 
   }
 
   // Un usuario de solo lectura nunca abre formularios de edición
-  if (!editable && ['create', 'final', 'edit', 'import'].includes(modal.kind)) return null;
+  if (!editable && ['create', 'final', 'edit', 'import', 'catalogs'].includes(modal.kind)) return null;
   if (modal.kind === 'final' && rec) return <FinalModal {...common} rec={rec} run={run} busy={busy} upsert={upsert} toast={toast} setModal={setModal} />;
   if (modal.kind === 'edit' && rec) return <EditModal {...common} rec={rec} run={run} busy={busy} upsert={upsert} toast={toast} setModal={setModal} activePanel={activePanel} />;
+  if (modal.kind === 'catalogs') return <CatalogModal {...common} run={run} busy={busy} toast={toast} dataPanel={dataPanel} onChanged={onCatalogsChanged} />;
   if (modal.kind === 'status') return <StatusListModal {...common} state={modal.state} records={records} activePanel={activePanel} />;
   if (modal.kind === 'totals') return <TotalsModal {...common} records={records} activePanel={activePanel} />;
   if (modal.kind === 'import') return <ImportModal {...common} info={modal.info} rows={importRows} busy={busy} onConfirm={() => run(onConfirmImport)} />;
@@ -144,13 +145,14 @@ function CreateModal({ run, busy, activePanel, upsert, toast, close, ...common }
     const err = validDropdowns(form, DROPDOWN_KEYS, activePanel);
     if (err) { toast(err); return; }
     const r = {
+      section: activePanel, sectionLocked: true,
       controller: (form.controller || '').trim(), ponton: (form.ponton || '').trim(), arrivalDate: form.arrivalDate || '', dischargeDate: form.dischargeDate || '',
       month: monthFromDate(form.dischargeDate || form.arrivalDate), boat: (form.boat || '').trim(), destination: (form.destination || '').trim(),
       eta: form.eta || '', announced: form.announced || '', speciesAnnounced: (form.speciesAnnounced || '').trim(), activation: (form.activation || '').trim(),
       sernap: (form.sernap || '').trim(), start: '', end: '', totalFinal: '', folio: '', status: 'waiting', created: new Date().toISOString(),
     };
     if (!r.boat) { toast('Ingresa el nombre de la lancha'); return; }
-    run(async () => { const saved = await api.create(r); upsert(saved); close(); toast('Recalada registrada'); });
+    run(async () => { const saved = await api.create(r); upsert(saved); close(); toast('Recalada registrada en ' + r.section); });
   };
   return (
     <AppModal {...common} title="Registrar nueva recalada" footer={<>
@@ -237,8 +239,8 @@ function EditModal({ rec, run, busy, upsert, toast, setModal, activePanel, ...co
 
 const SORTS = {
   waiting: (a, b) => { const key = (r) => (!r.arrivalDate ? Number.MAX_SAFE_INTEGER : new Date(`${r.arrivalDate}T${r.eta || '23:59'}:00`).getTime()); return key(a) - key(b); },
-  live: (a, b) => String(a.start || '').localeCompare(String(b.start || '')),
-  done: (a, b) => recordDateTime(b).localeCompare(recordDateTime(a)),
+  live: (a, b) => recordDateTime(a).localeCompare(recordDateTime(b)),
+  done: (a, b) => recordDateTime(a).localeCompare(recordDateTime(b)),
 };
 const STATUS_TEXT = {
   waiting: ['Lanchas en espera', 'No hay lanchas en espera.'],
@@ -355,6 +357,7 @@ function TotalsModal({ records, activePanel, ...common }) {
 function ImportModal({ info, rows, busy, onConfirm, ...common }) {
   const L = useLayout();
   const sum = rows.reduce((a, r) => a + (Number(r.totalFinal) || 0), 0);
+  const count = (st) => rows.filter((r) => status(r) === st).length;
   return (
     <AppModal {...common} title="Vista previa de importación Excel" footer={<>
       <Btn kind="white" title="Cancelar" onPress={common.onClose} />
@@ -364,13 +367,85 @@ function ImportModal({ info, rows, busy, onConfirm, ...common }) {
         <Box label="Filas leídas" value={info.read} />
         <Box label="Nuevas para importar" value={rows.length} />
         <Box label="Duplicadas omitidas" value={info.duplicates} />
+        <Box label="En espera" value={count('waiting')} />
+        <Box label="En descarga" value={count('live')} />
+        <Box label="Finalizadas" value={count('done')} />
       </Grid>
-      <H4>Distribución por pontón · CORONEL</H4>
+      <H4>Destino de importación · {info.panel}</H4>
+      <Note style={{ marginTop: 0 }}>{`Todos los registros de este archivo se guardarán exclusivamente en ${info.panel}. La columna destino del Excel no cambiará el punto de descarga seleccionado.`}</Note>
+      <H4>Distribución por pontón · {info.panel}</H4>
       <Grid cols={L.detailCols} gap={9}>
-        {CORONEL_IMPORT.map((p) => <Box key={p} label={p} value={`${rows.filter((r) => r.ponton === p).length} registros`} />)}
+        {(panelPontoons[info.panel] || []).map((p) => <Box key={p} label={p} value={`${rows.filter((r) => normSpaces(r.ponton) === normSpaces(p)).length} registros`} />)}
       </Grid>
-      <Note>{`Se conservarán las columnas originales dentro de cada registro, además de los campos operacionales utilizados por Datos y Estadísticas. Toneladas totales previstas: ${fmtT(sum)}. Filas vacías o incompletas omitidas: ${info.skipped}. Los pontones Estrella, Thor y Freia se asignarán a CORONEL.`}</Note>
-      <Note><T style={{ fontWeight: '700', fontSize: 12, color: C.muted }}>Importante: </T>no se modificarán ni borrarán los registros existentes. La detección de duplicados utiliza el N.º de actividad; si falta, usa folio y pontón o una combinación de fecha, lancha y datos de descarga.</Note>
+      <Note>{`Se conservarán todas las columnas originales del Excel dentro de cada registro, además de los campos operacionales utilizados por Datos y Estadísticas. Los avisos de recalada sin fecha ni datos de descarga se incorporan como EN ESPERA; en esos avisos la ETA puede quedar vacía si Excel no la entrega como hora reconocible, y se conservan vacíos los campos que aún no están informados. Toneladas totales previstas: ${fmtT(sum)}. Filas vacías o incompletas omitidas: ${info.skipped}.`}</Note>
+      <Note><T style={{ fontWeight: '700', fontSize: 12, color: C.muted }}>Importante: </T>no se modificarán ni borrarán los registros existentes. La detección de duplicados compara N.º de activación, lancha, fecha, pontón, ETA, destino y toneladas anunciadas, para no confundir avisos de recalada sin pontón o fecha de descarga. Si falta el N.º de activación, usa folio y pontón o una combinación de fecha, lancha y datos de descarga.</Note>
+    </AppModal>
+  );
+}
+
+// ---------- Actualizar listas ----------
+const CATALOG_TYPES = [['boat', 'Lanchas'], ['ponton', 'Pontones'], ['controller', 'Controladores'], ['destination', 'Destinos'], ['sernap', 'SERNAP']];
+
+function Choice({ options, value, onChange }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      {options.map(([k, l]) => <FilterChip key={k} label={l} active={k === value} onPress={() => onChange(k)} />)}
+    </View>
+  );
+}
+
+function CatalogModal({ run, busy, toast, dataPanel, onChanged, ...common }) {
+  const [type, setType] = useState('boat');
+  const [panel, setPanel] = useState(dataPanel);
+  const [value, setValue] = useState('');
+  const list = catalogList(type, panel);
+  const key = catalogKey(type, panel);
+
+  const add = () => {
+    const v = value.trim().replace(/\s+/g, ' ');
+    if (!v) { toast('Escribe un nombre antes de agregar'); return; }
+    if (list.some((x) => sameItem(x, v))) { toast('Ese elemento ya está en la lista'); return; }
+    run(async () => { applyCatalogs(await api.addCatalog(key, v)); onChanged(); setValue(''); toast('Lista actualizada: ' + v); });
+  };
+  const remove = async (v) => {
+    const ok = await confirmAsync(`¿Eliminar "${v}" de esta lista? Los registros históricos que ya lo usan no se borrarán.`);
+    if (!ok) return;
+    run(async () => { applyCatalogs(await api.removeCatalog(key, v)); onChanged(); toast('Elemento eliminado de la lista: ' + v); });
+  };
+
+  return (
+    <AppModal {...common} title="Actualizar listas de datos" footer={<Btn kind="white" title="Cerrar" onPress={common.onClose} />}>
+      <Note>Agrega nuevos elementos para que aparezcan en los campos de selección al registrar o modificar descargas. Los cambios quedan guardados para todos los usuarios.</Note>
+      <View style={{ gap: 13, marginTop: 10 }}>
+        <View>
+          <T style={fieldSt.label}>TIPO DE DATO</T>
+          <Choice options={CATALOG_TYPES} value={type} onChange={setType} />
+        </View>
+        {type === 'ponton' && (
+          <View>
+            <T style={fieldSt.label}>PUNTO DE DESCARGA</T>
+            <Choice options={PANELS.map((p) => [p, p])} value={panel} onChange={setPanel} />
+          </View>
+        )}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 7 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Field label="NUEVO ELEMENTO" value={value} onChange={setValue} placeholder="Escribe el nombre nuevo" />
+          </View>
+          <Btn kind="primary" title="＋ Agregar" onPress={add} disabled={busy} style={{ minHeight: 40 }} />
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginTop: 14, marginBottom: 7 }}>
+        <T style={{ fontSize: 12, fontWeight: '700' }}>Elementos disponibles ({list.length})</T>
+        <Note style={{ marginTop: 0 }}>Puedes quitar elementos que ya no uses</Note>
+      </View>
+      <View style={{ gap: 6 }}>
+        {list.length ? list.map((v) => (
+          <View key={v} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, backgroundColor: '#edf4fa', borderWidth: 1, borderColor: C.border, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 8 }}>
+            <T style={{ fontSize: 12, flexShrink: 1 }}>{v}</T>
+            <Btn kind="danger" small title="Eliminar" onPress={() => remove(v)} disabled={busy} style={{ paddingVertical: 5, paddingHorizontal: 8 }} />
+          </View>
+        )) : <Note>No hay elementos en esta lista.</Note>}
+      </View>
     </AppModal>
   );
 }

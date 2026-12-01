@@ -67,8 +67,8 @@ function SearchSelect({ value, onChange, options }) {
 }
 
 export const st = StyleSheet.create({
-  label: { fontSize: 11, color: C.muted, fontWeight: '700', marginBottom: 5 },
-  input: { borderWidth: 1, borderColor: C.border, borderRadius: 8, padding: 9, fontSize: 14, color: C.text, backgroundColor: '#fff', minHeight: 40 },
+  label: { fontSize: 10, color: '#62788a', fontWeight: '700', letterSpacing: 0.25, marginBottom: 5 },
+  input: { borderWidth: 1, borderColor: '#d8e2e9', borderRadius: 6, padding: 10, fontSize: 12, color: '#203c52', backgroundColor: '#fff', minHeight: 40 },
   textarea: { minHeight: 70, textAlignVertical: 'top' },
   dropdown: { borderWidth: 1, borderColor: C.border, borderRadius: 8, marginTop: 3, maxHeight: 200, backgroundColor: '#fff' },
   option: { paddingVertical: 8, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: '#f0f4f8' },

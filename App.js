@@ -3,15 +3,15 @@ import { ActivityIndicator, Platform, RefreshControl, ScrollView, View } from 'r
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C } from './src/theme';
-import { Btn, T, ToastProvider, showAlert, useLayout, useToast } from './src/components/ui';
+import { C, HEADER } from './src/theme';
+import { Btn, T, ToastProvider, confirmAsync, showAlert, useLayout, useToast } from './src/components/ui';
 import Dashboard from './src/screens/Dashboard';
 import DataView from './src/screens/DataView';
 import Modals from './src/screens/Modals';
 import Login from './src/screens/Login';
 import { API_URL, api, setAuthToken, setUnauthorizedHandler } from './src/api';
-import { CORONEL_IMPORT, REQUIRED_COLUMNS, buildImportedRecord, pickSpreadsheet, readMatrix } from './src/io';
-import { importFingerprint, longDate, normExcelHeader, panelForRecord } from './src/logic';
+import { REQUIRED_GROUPS, buildImportedRecord, pickSpreadsheet, readMatrix } from './src/io';
+import { applyCatalogs, importFingerprint, longDate, normExcelHeader, normSpaces, panelForRecord, panelPontoons } from './src/logic';
 import { ROLE_LABEL, canEdit, clearSession, loadSession, saveSession } from './src/session';
 
 function Main({ user, onLogout }) {
@@ -29,26 +29,23 @@ function Main({ user, onLogout }) {
   const [modal, setModal] = useState(null);
   const [importRows, setImportRows] = useState([]);
 
-  const load = useCallback(async (silent) => {
+  const load = useCallback(async () => {
     try {
-      const list = await api.list();
-      setRecords(list);
+      // Primero las listas: definen a qué sección pertenece cada pontón
+      applyCatalogs(await api.catalogs());
+      setRecords(await api.list());
       setError('');
-      if (!silent) {
-        const unassigned = list.filter((r) => !panelForRecord(r)).length;
-        if (unassigned) toast(`${unassigned} registro(s) tienen un pontón no reconocido y no se asignaron a ninguna sección.`);
-      }
     } catch (e) {
       setError(e.message);
     } finally {
       setLoading(false); setRefreshing(false);
     }
-  }, [toast]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
   // Sincroniza cada 30 s para que varios controladores vean los mismos datos
   useEffect(() => {
-    const t = setInterval(() => { if (!modal) load(true); }, 30000);
+    const t = setInterval(() => { if (!modal) load(); }, 30000);
     return () => clearInterval(t);
   }, [load, modal]);
 
@@ -60,6 +57,7 @@ function Main({ user, onLogout }) {
   const removeLocal = useCallback((id) => setRecords((list) => list.filter((x) => x.id !== id)), []);
 
   const startImport = async () => {
+    const panel = dataPanel; // todo el archivo se guarda en la sección abierta
     try {
       const file = await pickSpreadsheet();
       if (!file) return;
@@ -67,15 +65,18 @@ function Main({ user, onLogout }) {
       if (matrix.length < 2) throw new Error('La planilla no contiene filas de datos.');
       const map = {};
       matrix[0].forEach((h, i) => { if (String(h ?? '').trim()) map[normExcelHeader(h)] = i; });
-      const missing = REQUIRED_COLUMNS.filter((h) => map[normExcelHeader(h)] === undefined);
+      const missing = REQUIRED_GROUPS.filter((g) => !g.some((h) => map[normExcelHeader(h)] !== undefined)).map((g) => g[0]);
       if (missing.length) throw new Error('Faltan columnas obligatorias: ' + missing.join(', '));
+      const allowed = panelPontoons[panel] || [];
       const imported = []; let skipped = 0;
       for (let i = 1; i < matrix.length; i++) {
         const row = matrix[i];
         if (!row.some((v) => v !== '' && v != null)) { skipped++; continue; }
-        const r = buildImportedRecord(row, map, file.name);
-        if (!r.boat || !r.ponton || !r.dischargeDate) { skipped++; continue; }
-        if (!CORONEL_IMPORT.includes(r.ponton)) throw new Error(`Pontón no reconocido en fila ${i + 1}: ${r.ponton}`);
+        const r = buildImportedRecord(row, map, panel);
+        if (!r.boat || !r.destination || !r.activation || r.announced === '' || (!r.eta && !r.isArrivalNotice)) { skipped++; continue; }
+        if (r.ponton && !allowed.some((p) => normSpaces(p) === normSpaces(r.ponton))) {
+          throw new Error(`Pontón no reconocido para ${panel} en fila ${i + 1}: ${r.ponton}. Pontones admitidos: ${allowed.join(', ')}`);
+        }
         imported.push(r);
       }
       const seen = new Set(records.map(importFingerprint)); const batch = new Set(); let duplicates = 0; const pending = [];
@@ -85,7 +86,7 @@ function Main({ user, onLogout }) {
         batch.add(key); pending.push(r);
       }
       setImportRows(pending);
-      setModal({ kind: 'import', info: { read: imported.length, duplicates, skipped } });
+      setModal({ kind: 'import', info: { panel, read: imported.length, duplicates, skipped } });
     } catch (e) {
       showAlert('No se pudo preparar la importación: ' + e.message);
     }
@@ -93,12 +94,25 @@ function Main({ user, onLogout }) {
 
   const confirmImport = async () => {
     if (!importRows.length) return;
+    const { panel } = modal.info;
     const res = await api.bulk(importRows);
     setImportRows([]);
     setModal(null);
-    await load(true);
-    setDataPanel('CORONEL');
-    toast(`Importación completada: ${res.inserted} descargas incorporadas a CORONEL`);
+    await load();
+    setActivePanel(panel);
+    setDataPanel(panel);
+    toast(`Importación completada: ${res.inserted} registros · ${panel}`);
+  };
+
+  // Solo admin: borra todos los registros (no los usuarios ni las listas)
+  const clearAll = async () => {
+    if (!(await confirmAsync('¿Eliminar TODOS los registros de la base de datos de Monitor Artesanal? Esta acción no se puede deshacer. Se borrarán los datos de TTP, SAN VICENTE y CORONEL, incluidos los registros históricos, para todos los usuarios.'))) return;
+    if (!(await confirmAsync('Confirmación final: ¿estás seguro de borrar la base completa?'))) return;
+    try {
+      await api.clearAll();
+      setRecords([]); setImportRows([]); setModal(null);
+      toast('Base de datos completa eliminada. Puedes comenzar las pruebas de carga.');
+    } catch (e) { showAlert('No se pudo eliminar la base de datos: ' + e.message); }
   };
 
   return (
@@ -106,17 +120,20 @@ function Main({ user, onLogout }) {
       <StatusBar style="light" />
       <ScrollView
         contentContainerStyle={{ flexGrow: 1 }}
-        refreshControl={Platform.OS !== 'web' ? <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} /> : undefined}
+        refreshControl={Platform.OS !== 'web' ? <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} /> : undefined}
         keyboardShouldPersistTaps="handled"
       >
-        <LinearGradient colors={['#0c2e4d', '#17649d']} start={{ x: 0, y: 0.3 }} end={{ x: 1, y: 0.7 }}
-          style={{ paddingTop: 20 + insets.top, paddingBottom: 20, paddingHorizontal: L.narrow ? 16 : 26, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <LinearGradient {...HEADER} start={{ x: 0, y: 0.3 }} end={{ x: 1, y: 0.7 }}
+          style={{ minHeight: L.small ? undefined : 112, paddingTop: (L.small ? 18 : 22) + insets.top, paddingBottom: L.small ? 18 : 22, paddingHorizontal: L.small ? 18 : Math.min(42, Math.max(18, L.width * 0.03)), borderBottomWidth: 3, borderBottomColor: '#3b88b4', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <View style={{ flexShrink: 1 }}>
-            <T style={{ fontSize: L.narrow ? 19 : 22, fontWeight: '700', color: '#fff' }}>⚓ Monitor de Recaladas y Descargas</T>
-            <T style={{ marginTop: 5, color: '#d5e8f8' }}>Control operacional · Descarga artesanal</T>
+            <T style={{ color: '#a9c5d8', fontSize: 9, fontWeight: '800', letterSpacing: 1.7, marginBottom: 8 }}>SISTEMA DE CONTROL OPERACIONAL</T>
+            <T style={{ fontSize: Math.min(25, Math.max(19, L.width * 0.02)), fontWeight: '700', letterSpacing: -0.5, color: '#fff' }}>Monitor de Recaladas y Descargas</T>
+            <T style={{ marginTop: 7, fontSize: 12, letterSpacing: 0.3, color: '#c2d5e3' }}>Control operacional · Descarga artesanal</T>
           </View>
           <View style={{ alignItems: L.narrow ? 'flex-start' : 'flex-end', gap: 8 }}>
-            <T style={{ color: '#fff' }}>{longDate()}</T>
+            <View style={{ paddingVertical: 9, paddingHorizontal: 13, borderWidth: 1, borderColor: 'rgba(220,237,249,0.2)', borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.08)' }}>
+              <T style={{ color: '#e1edf5', fontSize: 11, fontWeight: '600', textTransform: 'capitalize' }}>{longDate()}</T>
+            </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <T style={{ color: '#d5e8f8', fontSize: 12 }}>
                 👤 {user.name || user.email} · {ROLE_LABEL[user.role] || user.role}
@@ -126,11 +143,11 @@ function Main({ user, onLogout }) {
           </View>
         </LinearGradient>
 
-        <View style={{ width: '100%', maxWidth: 1500, alignSelf: 'center', padding: L.pad, paddingBottom: L.pad + insets.bottom + 30 }}>
+        <View style={{ width: '100%', maxWidth: 1680, alignSelf: 'center', paddingHorizontal: L.pad, paddingTop: L.padTop, paddingBottom: L.padBottom + insets.bottom }}>
           {view === 'dashboard' && (
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 17 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14, marginBottom: 19 }}>
               <View>
-                <T style={{ fontSize: 21, fontWeight: '700' }}>Panel de operación</T>
+                <T style={{ fontSize: 19, fontWeight: '700', letterSpacing: -0.4, color: '#18354e' }}>Panel de operación</T>
                 <T style={{ fontSize: 12, color: C.muted, marginTop: 5 }}>Monitor diario · Control de recaladas y descargas artesanales.</T>
               </View>
               <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
@@ -155,7 +172,8 @@ function Main({ user, onLogout }) {
           ) : view === 'dashboard' ? (
             <Dashboard records={records} activePanel={activePanel} setActivePanel={setActivePanel} openModal={setModal} />
           ) : (
-            <DataView records={records} dataPanel={dataPanel} setDataPanel={setDataPanel} onBack={() => setView('dashboard')} openModal={setModal} onImport={editable ? startImport : null} />
+            <DataView records={records} dataPanel={dataPanel} setDataPanel={setDataPanel} onBack={() => setView('dashboard')} openModal={setModal} onImport={editable ? startImport : null}
+              onCatalogs={editable ? () => setModal({ kind: 'catalogs' }) : null} onClearAll={user.role === 'admin' ? clearAll : null} />
           )}
         </View>
       </ScrollView>
@@ -169,6 +187,8 @@ function Main({ user, onLogout }) {
         activePanel={modal?.id ? panelForRecord(records.find((r) => r.id === modal.id) || {}) || activePanel : activePanel}
         importRows={importRows}
         onConfirmImport={confirmImport}
+        dataPanel={dataPanel}
+        onCatalogsChanged={() => setRecords((list) => list.slice())}
         editable={editable}
       />
     </View>

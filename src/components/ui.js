@@ -1,11 +1,11 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { BTN, C, FONT } from '../theme';
+import { BTN, C, FONT, SHADOW } from '../theme';
 
 export const webFont = Platform.OS === 'web' ? { fontFamily: FONT } : null;
 
 export function T({ style, ...p }) {
-  return <Text {...p} style={[{ color: C.text, fontSize: 14 }, webFont, style]} />;
+  return <Text {...p} style={[{ color: C.text, fontSize: 13 }, webFont, style]} />;
 }
 
 // Breakpoints idénticos a los @media del HTML (950 / 700 / 550)
@@ -20,8 +20,11 @@ export function useLayout() {
     innerCardCols: width > 950 ? 1 : width > 550 ? 2 : 1,
     statCols: width > 950 ? 4 : 2,
     fieldCols: width > 950 ? 3 : width > 550 ? 2 : 1,
-    detailCols: width > 700 ? 3 : width > 550 ? 2 : 1,
-    pad: width <= 550 ? 12 : 22,
+    detailCols: width > 700 ? 3 : 2,
+    small: width <= 700, // pestañas a todo el ancho
+    pad: width <= 550 ? 11 : Math.min(34, Math.max(14, width * 0.022)),
+    padTop: width <= 550 ? 14 : width <= 950 ? 20 : 27,
+    padBottom: width <= 550 ? 28 : 42,
   };
 }
 
@@ -33,13 +36,13 @@ export function Btn({ kind = 'white', title, onPress, small, disabled, style, te
       style={({ pressed, hovered }) => [
         s.btn,
         small && s.btnSmall,
-        { backgroundColor: k.bg, borderWidth: k.border ? 1 : 0, borderColor: k.border },
-        (pressed || hovered) && { opacity: 0.92 },
+        { backgroundColor: (hovered || pressed) && k.hover ? k.hover : k.bg, borderWidth: k.border ? 1 : 0, borderColor: k.border },
+        (pressed || hovered) && !disabled && s.btnHover,
         disabled && { opacity: 0.5 },
         style,
       ]}
     >
-      <T style={[s.btnText, small && { fontSize: 12 }, { color: k.fg }, textStyle]}>{title}</T>
+      <T style={[s.btnText, small && { fontSize: 11 }, { color: k.fg }, textStyle]}>{title}</T>
     </Pressable>
   );
 }
@@ -69,39 +72,43 @@ export function Grid({ cols = 1, gap = 10, children, style }) {
   );
 }
 
+// Tarjeta blanca con borde y sombra
+export const panelStyle = { backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, borderRadius: 9, ...SHADOW };
+
 export function Box({ label, value, children, style }) {
   return (
     <View style={[s.detailbox, style]}>
-      {label != null && <T style={{ color: C.muted, fontSize: 12 }}>{label}</T>}
-      {children ?? <T style={{ fontWeight: '700', marginTop: 5 }}>{value === '' || value == null ? '—' : String(value)}</T>}
+      {label != null && <T style={{ color: '#718496', fontSize: 10, fontWeight: '700' }}>{label}</T>}
+      {children ?? <T style={{ color: '#1e3d55', fontWeight: '700', marginTop: 5, fontVariant: ['tabular-nums'] }}>{value === '' || value == null ? '—' : String(value)}</T>}
     </View>
   );
 }
 
 export function H4({ children }) {
-  return <T style={{ fontWeight: '700', fontSize: 15, marginTop: 16, marginBottom: 9 }}>{children}</T>;
+  return <T style={{ fontWeight: '700', fontSize: 13, marginTop: 16, marginBottom: 9 }}>{children}</T>;
 }
 
 export function Note({ children, style }) {
-  return <T style={[{ color: C.muted, fontSize: 12, marginTop: 10 }, style]}>{children}</T>;
+  return <T style={[{ color: '#788a99', fontSize: 11, lineHeight: 16.5, marginTop: 10 }, style]}>{children}</T>;
 }
 
 export function Empty({ children }) {
   return (
     <View style={s.empty}>
-      <T style={{ color: C.muted, textAlign: 'center' }}>{children}</T>
+      <T style={{ color: '#8191a0', fontSize: 11, textAlign: 'center' }}>{children}</T>
     </View>
   );
 }
 
 export function AppModal({ visible, title, onClose, children, footer }) {
-  const { height } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
+  const msg = useContext(ToastMsgCtx);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={s.modalbg}>
-        <View style={[s.modal, { maxHeight: height * 0.92 }]}>
+        <View style={[s.modal, { maxHeight: height * 0.92 }, width <= 550 && { padding: 15 }]}>
           <View style={s.modalhead}>
-            <T style={{ fontSize: 18, fontWeight: '700', flex: 1 }}>{title}</T>
+            <T style={{ fontSize: 17, fontWeight: '800', color: '#193a54', flex: 1 }}>{title}</T>
             <Btn title="✕" onPress={onClose} />
           </View>
           <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingVertical: 4, paddingBottom: 12 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
@@ -109,13 +116,23 @@ export function AppModal({ visible, title, onClose, children, footer }) {
           </ScrollView>
           {footer ? <View style={s.modalfoot}>{footer}</View> : null}
         </View>
+        <ToastView msg={msg} />
       </View>
     </Modal>
   );
 }
 
-// Toast
+// Toast (también se dibuja dentro de los modales, que tapan el resto de la pantalla)
 const ToastCtx = createContext(() => {});
+const ToastMsgCtx = createContext('');
+function ToastView({ msg }) {
+  if (!msg) return null;
+  return (
+    <View style={s.toastWrap}>
+      <View style={s.toast}><T style={{ color: '#fff', fontSize: 12 }}>{msg}</T></View>
+    </View>
+  );
+}
 export const useToast = () => useContext(ToastCtx);
 export function ToastProvider({ children }) {
   const [msg, setMsg] = useState('');
@@ -127,12 +144,8 @@ export function ToastProvider({ children }) {
   }, []);
   return (
     <ToastCtx.Provider value={show}>
-      {children}
-      {msg ? (
-        <View pointerEvents="none" style={s.toastWrap}>
-          <View style={s.toast}><T style={{ color: '#fff' }}>{msg}</T></View>
-        </View>
-      ) : null}
+      <ToastMsgCtx.Provider value={msg}>{children}</ToastMsgCtx.Provider>
+      <ToastView msg={msg} />
     </ToastCtx.Provider>
   );
 }
@@ -153,15 +166,16 @@ export function confirmAsync(message, title = 'Confirmar') {
 }
 
 export const s = StyleSheet.create({
-  btn: { borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center' },
-  btnSmall: { paddingVertical: 7, paddingHorizontal: 10 },
-  btnText: { fontWeight: '700' },
-  detailbox: { backgroundColor: '#f4f8fb', borderRadius: 10, padding: 11 },
-  empty: { backgroundColor: '#fff', borderWidth: 1, borderStyle: 'dashed', borderColor: '#cbd8e4', borderRadius: 14, padding: 34 },
-  modalbg: { flex: 1, backgroundColor: 'rgba(11,30,51,0.6)', padding: 15, alignItems: 'center', justifyContent: 'center' },
-  modal: { backgroundColor: '#fff', borderRadius: 16, padding: 18, width: '100%', maxWidth: 850 },
-  modalhead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: C.border },
-  modalfoot: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.border, marginTop: 8 },
-  toastWrap: { position: 'absolute', bottom: 18, left: 0, right: 0, alignItems: 'center', zIndex: 20 },
-  toast: { backgroundColor: '#143c5d', paddingVertical: 12, paddingHorizontal: 16, borderRadius: 10, maxWidth: '90%' },
+  btn: { minHeight: 36, borderRadius: 7, paddingVertical: 9, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center' },
+  btnSmall: { minHeight: 0, paddingVertical: 7, paddingHorizontal: 10 },
+  btnHover: { transform: [{ translateY: -1 }], shadowColor: '#102b46', shadowOpacity: 0.1, shadowRadius: 9, shadowOffset: { width: 0, height: 3 } },
+  btnText: { fontSize: 12, fontWeight: '700' },
+  detailbox: { backgroundColor: '#f7f9fb', borderWidth: 1, borderColor: '#e1e8ee', borderRadius: 7, padding: 12 },
+  empty: { backgroundColor: 'rgba(255,255,255,0.7)', borderWidth: 1, borderStyle: 'dashed', borderColor: '#cbd8e2', borderRadius: 7, paddingVertical: 27, paddingHorizontal: 14 },
+  modalbg: { flex: 1, backgroundColor: 'rgba(10,29,45,0.62)', padding: 15, alignItems: 'center', justifyContent: 'center' },
+  modal: { backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, borderRadius: 11, padding: 21, width: '100%', maxWidth: 900 },
+  modalhead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: C.border },
+  modalfoot: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, paddingTop: 13, borderTopWidth: 1, borderTopColor: C.border, marginTop: 8 },
+  toastWrap: { pointerEvents: 'none', position: 'absolute', bottom: 18, left: 0, right: 0, alignItems: 'center', zIndex: 20 },
+  toast: { backgroundColor: C.tab, borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)', paddingVertical: 12, paddingHorizontal: 16, borderRadius: 10, maxWidth: '90%' },
 });

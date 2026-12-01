@@ -26,7 +26,7 @@ export default function DateTimeField({ mode, value, onChange, compact }) {
       <View style={{ flexDirection: 'row', gap: 6 }}>
         <Pressable
           onPress={() => setShow((x) => !x)}
-          style={{ flex: compact ? 0 : 1, borderWidth: 1, borderColor: C.border, borderRadius: compact ? 6 : 8, padding: compact ? 6 : 9, backgroundColor: '#fff', minHeight: compact ? undefined : 40, justifyContent: 'center' }}
+          style={{ flex: compact ? 0 : 1, borderWidth: 1, borderColor: C.border, borderRadius: 6, padding: compact ? 6 : 10, backgroundColor: '#fff', minHeight: compact ? undefined : 40, justifyContent: 'center' }}
         >
           <T style={{ color: value ? C.text : '#9aaabb' }}>
             {value ? (mode === 'date' ? datefmt(value) : value) : mode === 'date' ? 'dd-mm-aaaa' : '--:--'}
